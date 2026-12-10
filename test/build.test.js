@@ -11,7 +11,7 @@ test('hosted build: every local script sits under the per-deploy folder', async 
     await build(out, 'testbuild');
     const html = await readFile(join(out, 'index.html'), 'utf8');
     const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(scripts, ['./b/testbuild/web/app.js']);
+    assert.deepEqual(scripts, ['./b/testbuild/web/app.js', './b/testbuild/web/ios-hint.js']);
     assert.ok(!/<link[^>]+rel="stylesheet"/.test(html), 'a stylesheet would need a per-deploy URL too');
     assert.match(html, /data-samples="\.\/samples\/"/);
     for (const file of [
