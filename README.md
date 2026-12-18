@@ -20,7 +20,7 @@ If a statement reads wrongly or is refused, [open an issue](https://github.com/S
 - Reads every transaction row, including details that wrap onto a second line and tables that continue across pages.
 - Sorts each row into a type (send money, received, payment, pay bill, agent withdrawal or deposit, airtime, refund, charge, and so on) and pulls out the other party.
 - **Checks the running balance.** Each row's balance must equal the neighbouring row's balance plus its own amount. The page says how many checks failed instead of handing over a wrong spreadsheet.
-- **Checks printed totals (GCash).** The rows read are compared with the statement's own Total Debit, Total Credit and ending balance.
+- **Checks printed totals.** The rows read are compared with the statement's own totals: the SUMMARY's TOTAL line on M-Pesa; Total Debit, Total Credit and ending balance on GCash. The row-to-row check cannot see a row missed at the very top or bottom, so when a statement prints no totals the page says the first and last rows were not checked.
 - Opens password-locked PDFs after asking for the password. The password stays on your device.
 - Refuses files it does not recognise, and M-Pesa business (till / pay bill) statements, instead of guessing.
 - CSV export guards against spreadsheet formula injection.

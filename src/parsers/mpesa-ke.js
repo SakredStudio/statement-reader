@@ -15,6 +15,8 @@ const TIME_ONLY = /^(\d{2}:\d{2}:\d{2})\b\s*(.*)$/;
 // Business (till / pay bill) statements add these columns; the personal parser must not guess at them.
 const BUSINESS_HEADER = /other\s*party|transaction\s*type|linked\s*transaction/i;
 const STATUS = /\b(Completed|Failed|Cancelled|Declined|Expired|Pending|Reversed)\s*$/i;
+// The SUMMARY block ends with the statement's own totals: "TOTAL: <paid in> <paid out>".
+const SUMMARY_TOTAL = /^total\s*:?\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})$/i;
 const NOISE = [
   /^page\s+\d+/i,
   /disclaimer/i,
@@ -46,8 +48,13 @@ function findColumns(headerLine) {
   return cols;
 }
 
+// The wallet's own charge rows end in the word "Charge" and name no other party ("Withdrawal Charge",
+// "Pay Bill Charge"). A party is printed as "<number> - <NAME>", so a business or person with "charge" in the
+// name ("000111 - TURBOCHARGE AUTO SPARES") is a payment, not a charge.
+const CHARGE_ROW = { test: (details) => /\bcharges?$/i.test(details) && !/\s-\s/.test(details) };
+
 const RULES = [
-  [/charge/i, 'charge'],
+  [CHARGE_ROW, 'charge'],
   [/^customer transfer(?: fuliza m-?pesa)? to\b/i, 'send_money'],
   [/^funds received from\b/i, 'received_money'],
   [/^(?:business|salary|promotion) payment from\b/i, 'received_money'],
@@ -137,6 +144,13 @@ export function parse(lines) {
       if ((m = t.match(/customer name:?\s*(.+)$/i))) meta.customerName = m[1].trim();
       if ((m = t.match(/statement period:?\s*(.+)$/i))) meta.period = m[1].trim();
     }
+    const total = meta.totalPaidIn == null && t.match(SUMMARY_TOTAL);
+    if (total) {
+      meta.totalPaidIn = Math.abs(toNumber(total[1]));
+      meta.totalPaidOut = Math.abs(toNumber(total[2]));
+      current = null;
+      continue;
+    }
     if (/receipt\s*no/i.test(t) && /completion\s*time/i.test(t)) {
       if (BUSINESS_HEADER.test(t)) {
         return {
@@ -146,9 +160,10 @@ export function parse(lines) {
           balanceCheck: { checked: 0, mismatches: 0, order: 'unknown' },
         };
       }
+      // A heading repeated on a new page does not end the open row: its details may wrap across the page break.
+      // Only a new row or unknown text ends it.
       cols = { ...cols, ...findColumns(line) };
       inTable = true;
-      current = null;
       continue;
     }
     if (!inTable) continue;
@@ -193,5 +208,18 @@ export function parse(lines) {
       `${check.mismatches} of ${check.checked} running-balance checks did not add up. Rows may be missing or misread.`
     );
   }
-  return { meta, transactions, warnings, balanceCheck: check };
+
+  // The row-to-row check cannot see a row missed at the very top or bottom, or a wrong amount on the oldest row.
+  // The statement's own SUMMARY totals can, so compare them with what was read.
+  const done = transactions.filter((t) => !t.status || /completed/i.test(t.status));
+  const sum = (key) => round2(done.reduce((n, t) => n + t[key], 0));
+  const totals = meta.totalPaidIn == null ? [] : [['paid in', meta.totalPaidIn, sum('paidIn')], ['paid out', meta.totalPaidOut, sum('withdrawn')]];
+  const off = totals.filter(([, printed, read]) => round2(printed) !== read);
+  for (const [name, printed, read] of off) {
+    warnings.push(`The statement's SUMMARY shows a TOTAL ${name} of ${printed.toFixed(2)} but the rows read add up to ${read.toFixed(2)}. Rows may be missing or misread.`);
+  }
+  if (transactions.length && totals.length === 0) {
+    warnings.push('No SUMMARY TOTAL line was found on this statement, so the first and last rows are not covered by the balance check. Compare them with your statement.');
+  }
+  return { meta, transactions, warnings, balanceCheck: check, totalsCheck: { checked: totals.length, mismatches: off.length } };
 }

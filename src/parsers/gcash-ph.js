@@ -52,14 +52,16 @@ const RULES = [
   [/^buy load\b|\bload\b/i, 'airtime'],
   [/^bills? payment\b/i, 'paybill'],
   [/^payment to\b/i, 'payment'],
-  [/fee\b|charge/i, 'charge'],
 ];
+// A fee row names the fee itself, as a whole word. Words after "to" or "from" are the other party's name
+// ("COFFEE PROJECT", "RECHARGE STATION") and never make a row a charge.
+const isCharge = (details) => /\bfee\b|\bcharges?\b/i.test(details.replace(/\b(?:to|from)\s.*$/i, ''));
 
 // "Transfer from A to B": money out if it was a debit, money in if a credit.
 export function classify(details, isDebit) {
   if (/^transfer from\b/i.test(details)) return isDebit ? 'send_money' : 'received_money';
   for (const [re, type] of RULES) if (re.test(details)) return type;
-  return 'other';
+  return isCharge(details) ? 'charge' : 'other';
 }
 
 export function counterparty(details, isDebit) {
@@ -115,9 +117,10 @@ export function parse(lines) {
     const t = line.text;
     let m;
     if (/date and time/i.test(t) && /reference\s*no/i.test(t)) {
+      // A heading repeated on a new page does not end the open row: its description may wrap across the page
+      // break. Only a new row, a balance or total line, or unknown text ends it.
       cols = { ...cols, ...findColumns(line) };
       inTable = true;
-      current = null;
       continue;
     }
     if ((m = t.match(/starting balance\D*(-?[\d,]+\.\d{2})/i))) { meta.openingBalance = toNumber(m[1]); current = null; continue; }
@@ -180,6 +183,9 @@ export function parse(lines) {
     if (round2(printed) !== read) {
       warnings.push(`${name} on the statement is ${printed.toFixed(2)} but the rows read add up to ${read.toFixed(2)}. Rows may be missing or misread.`);
     }
+  }
+  if (transactions.length && totals.length < 2) {
+    warnings.push('Total Debit and Total Credit were not both found on this statement, so the rows could not be checked against them. Compare the first and last rows with your statement.');
   }
   const totalsCheck = { checked: totals.length, mismatches: totals.filter(([, p, r]) => round2(p) !== r).length };
   if (transactions.length && meta.closingBalance != null) {

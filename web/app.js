@@ -38,13 +38,20 @@ function reset() {
   lastCsv = null;
 }
 
+// Statements are far smaller. The same limit as Statement Reader Pro.
+const MAX_BYTES = 25 * 1024 * 1024;
+
 async function open(bytes, name, password) {
   reset();
+  let task = null; // pdf.js's loading task for this read
+  let worker = null; // the browser worker this one read runs in; ending it stops the read whatever pdf.js is doing
   try {
+    worker = new pdfjs.PDFWorker();
+    const tracked = { getDocument: (src) => (task = pdfjs.getDocument({ ...src, worker })) };
     // pdf.js takes ownership of the buffer, so hand it a copy and keep ours for a password retry.
     // A damaged file can leave the PDF reader waiting forever; say so instead of showing nothing.
     const result = await Promise.race([
-      parsePdf(pdfjs, bytes.slice(), { password }),
+      parsePdf(tracked, bytes.slice(), { password }),
       new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'ReadTimeout' })), 30000)),
     ]);
     pending = null;
@@ -64,7 +71,16 @@ async function open(bytes, name, password) {
       note('warn', 'This file could not be read as a PDF.');
       console.error(err);
     }
+  } finally {
+    // Timed out, failed or done: no read may keep running behind the page.
+    stopRead(task, worker);
   }
+}
+async function stopRead(task, worker) {
+  // pdf.js's own destroy() asks the worker to stop and waits for its answer. A worker kept busy by a damaged file
+  // never answers, so the worker itself is ended first; that cannot be refused.
+  try { worker?.destroy(); } catch { /* already gone */ }
+  try { await task?.destroy(); } catch { /* already gone: nothing is left to stop */ }
 }
 
 function tile(label, value) {
@@ -102,7 +118,7 @@ function show(result, name) {
   }
   const totals = result.totalsCheck;
   if (totals && totals.checked > 0 && totals.mismatches === 0) {
-    note('ok', "Totals check passed: the rows add up to the statement's own Total Debit and Total Credit.");
+    note('ok', "Totals check passed: the rows add up to the totals printed on the statement.");
   }
   for (const w of result.warnings) note('warn', w);
 
@@ -130,6 +146,13 @@ function show(result, name) {
 
 async function take(file) {
   if (!file) return;
+  if (file.size > MAX_BYTES) {
+    // Refused before it is loaded: a file this size would be held in memory twice.
+    reset();
+    pending = null;
+    note('warn', 'This file is larger than 25 MB, so it was not opened. Statements are much smaller; check that this is the right file.');
+    return;
+  }
   open(new Uint8Array(await file.arrayBuffer()), file.name);
 }
 
