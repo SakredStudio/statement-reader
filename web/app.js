@@ -102,7 +102,7 @@ function show(result, name) {
   }
   const totals = result.totalsCheck;
   if (totals && totals.checked > 0 && totals.mismatches === 0) {
-    note('ok', "Totals check passed: the rows add up to the statement's own Total Debit and Total Credit.");
+    note('ok', "Totals check passed: the rows add up to the totals printed on the statement.");
   }
   for (const w of result.warnings) note('warn', w);
 

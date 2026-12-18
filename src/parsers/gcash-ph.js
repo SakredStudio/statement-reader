@@ -181,6 +181,9 @@ export function parse(lines) {
       warnings.push(`${name} on the statement is ${printed.toFixed(2)} but the rows read add up to ${read.toFixed(2)}. Rows may be missing or misread.`);
     }
   }
+  if (transactions.length && totals.length < 2) {
+    warnings.push('Total Debit and Total Credit were not both found on this statement, so the rows could not be checked against them. Compare the first and last rows with your statement.');
+  }
   const totalsCheck = { checked: totals.length, mismatches: totals.filter(([, p, r]) => round2(p) !== r).length };
   if (transactions.length && meta.closingBalance != null) {
     const newest = check.order === 'newest-first' ? transactions[0] : transactions[transactions.length - 1];

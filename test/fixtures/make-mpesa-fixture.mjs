@@ -23,7 +23,17 @@ export const ROWS = [
   ['TEST00001Q', '2026-01-01 08:00:00', ['Funds received from 0700000003 - MARY', 'TESTER'], 'Completed', '500.00', '', '500.00'],
 ];
 
-export async function buildFixture() {
+const amount = (s) => (s ? Math.abs(Number(s.replace(/,/g, ''))) : 0);
+const money = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** The SUMMARY's TOTAL line for a set of rows: [paid in, paid out]. */
+export const totalsOf = (rows) => [money(rows.reduce((n, r) => n + amount(r[4]), 0)), money(rows.reduce((n, r) => n + amount(r[5]), 0))];
+
+// Options are for tests only; with none, this is the sample statement.
+//   rows        the table rows
+//   total       the SUMMARY's TOTAL line [paid in, paid out]; null leaves the line out
+//   breakInside index of a row with wrapped details: its first line ends page 1 and the rest continues on page 2,
+//               under the repeated table heading
+export async function buildFixture({ rows = ROWS, total = totalsOf(rows), breakInside = null } = {}) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -62,7 +72,7 @@ export async function buildFixture() {
   for (const [name, a, b] of [
     ['SEND MONEY', '0.00', '813.00'],
     ['RECEIVED MONEY', '7,000.00', '0.00'],
-    ['TOTAL:', '10,000.00', '6,173.00'],
+    ...(total ? [['TOTAL:', ...total]] : []),
   ]) {
     y -= 12;
     text(page, name, 30, y);
@@ -75,24 +85,35 @@ export async function buildFixture() {
   header(page, y);
   y -= 16;
 
-  ROWS.forEach((row, i) => {
-    if (i === 7) {
-      text(page, 'Disclaimer: This record is produced for your personal use and is not transferable.', 30, 40, font, 6);
-      text(page, 'Page 1 of 2', 280, 26, font, 7);
-      page = newPage();
-      y = 750;
-      header(page, y);
-      y -= 16;
-    }
+  const nextPage = () => {
+    text(page, 'Disclaimer: This record is produced for your personal use and is not transferable.', 30, 40, font, 6);
+    text(page, 'Page 1 of 2', 280, 26, font, 7);
+    page = newPage();
+    y = 750;
+    header(page, y);
+    y -= 16;
+  };
+  rows.forEach((row, i) => {
+    if (breakInside == null && i === 7) nextPage();
     const [receipt, time, details, status, paidIn, withdrawn, balance] = row;
     text(page, receipt, COLS.receipt, y);
     text(page, time, COLS.time, y);
-    details.forEach((d, k) => text(page, d, COLS.details, y - k * 10));
+    if (i === breakInside) {
+      text(page, details[0], COLS.details, y);
+    } else {
+      details.forEach((d, k) => text(page, d, COLS.details, y - k * 10));
+    }
     text(page, status, COLS.status, y);
     if (paidIn) text(page, paidIn, COLS.paidIn, y);
     if (withdrawn) text(page, withdrawn, COLS.withdrawn, y);
     text(page, balance, COLS.balance, y);
-    y -= 10 * details.length + 8;
+    if (i === breakInside) {
+      nextPage();
+      details.slice(1).forEach((d, k) => text(page, d, COLS.details, y - k * 10));
+      y -= 10 * (details.length - 1) + 8;
+    } else {
+      y -= 10 * details.length + 8;
+    }
   });
   text(page, 'Disclaimer: This record is produced for your personal use and is not transferable.', 30, 40, font, 6);
   text(page, 'Page 2 of 2', 280, 26, font, 7);

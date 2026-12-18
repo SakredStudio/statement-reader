@@ -24,7 +24,12 @@ export const TOTAL_DEBIT = '4,808.25';
 export const TOTAL_CREDIT = '8,575.00';
 export const CLOSING = '5,016.75';
 
-export async function buildFixture() {
+// Options are for tests only; with none, this is the sample statement.
+//   rows        the table rows
+//   totals      false leaves out the Total Debit and Total Credit lines
+//   breakInside index of a row with a wrapped description: its first line ends page 1 and the rest continues on
+//               page 2, under the repeated table heading
+export async function buildFixture({ rows = ROWS, totals = true, breakInside = null } = {}) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -50,32 +55,45 @@ export async function buildFixture() {
   header(page, y);
   y -= 16;
 
-  ROWS.forEach((row, i) => {
-    if (i === 6) {
-      text(page, 'Page 1 of 2', 280, 26, font, 7);
-      page = pdf.addPage([612, 792]);
-      y = 750;
-      header(page, y);
-      y -= 16;
-    }
+  const nextPage = () => {
+    text(page, 'Page 1 of 2', 280, 26, font, 7);
+    page = pdf.addPage([612, 792]);
+    y = 750;
+    header(page, y);
+    y -= 16;
+  };
+  rows.forEach((row, i) => {
+    if (breakInside == null && i === 6) nextPage();
     const [when, description, reference, debit, credit, balance] = row;
     text(page, when, COLS.date, y);
-    description.forEach((d, k) => text(page, d, COLS.description, y - k * 10));
+    if (i === breakInside) {
+      text(page, description[0], COLS.description, y);
+    } else {
+      description.forEach((d, k) => text(page, d, COLS.description, y - k * 10));
+    }
     text(page, reference, COLS.reference, y);
     if (debit) text(page, debit, COLS.debit, y);
     if (credit) text(page, credit, COLS.credit, y);
     text(page, balance, COLS.balance, y);
-    y -= 10 * description.length + 8;
+    if (i === breakInside) {
+      nextPage();
+      description.slice(1).forEach((d, k) => text(page, d, COLS.description, y - k * 10));
+      y -= 10 * (description.length - 1) + 8;
+    } else {
+      y -= 10 * description.length + 8;
+    }
   });
   y -= 6;
   text(page, 'ENDING BALANCE', COLS.reference, y, bold);
   text(page, CLOSING, COLS.balance, y);
-  y -= 14;
-  text(page, 'Total Debit', COLS.reference, y, bold);
-  text(page, TOTAL_DEBIT, COLS.balance, y);
-  y -= 12;
-  text(page, 'Total Credit', COLS.reference, y, bold);
-  text(page, TOTAL_CREDIT, COLS.balance, y);
+  if (totals) {
+    y -= 14;
+    text(page, 'Total Debit', COLS.reference, y, bold);
+    text(page, TOTAL_DEBIT, COLS.balance, y);
+    y -= 12;
+    text(page, 'Total Credit', COLS.reference, y, bold);
+    text(page, TOTAL_CREDIT, COLS.balance, y);
+  }
   text(page, 'Page 2 of 2', 280, 26, font, 7);
   return pdf.save();
 }
