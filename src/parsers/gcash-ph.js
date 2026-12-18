@@ -52,14 +52,16 @@ const RULES = [
   [/^buy load\b|\bload\b/i, 'airtime'],
   [/^bills? payment\b/i, 'paybill'],
   [/^payment to\b/i, 'payment'],
-  [/fee\b|charge/i, 'charge'],
 ];
+// A fee row names the fee itself, as a whole word. Words after "to" or "from" are the other party's name
+// ("COFFEE PROJECT", "RECHARGE STATION") and never make a row a charge.
+const isCharge = (details) => /\bfee\b|\bcharges?\b/i.test(details.replace(/\b(?:to|from)\s.*$/i, ''));
 
 // "Transfer from A to B": money out if it was a debit, money in if a credit.
 export function classify(details, isDebit) {
   if (/^transfer from\b/i.test(details)) return isDebit ? 'send_money' : 'received_money';
   for (const [re, type] of RULES) if (re.test(details)) return type;
-  return 'other';
+  return isCharge(details) ? 'charge' : 'other';
 }
 
 export function counterparty(details, isDebit) {

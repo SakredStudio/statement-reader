@@ -48,8 +48,13 @@ function findColumns(headerLine) {
   return cols;
 }
 
+// The wallet's own charge rows end in the word "Charge" and name no other party ("Withdrawal Charge",
+// "Pay Bill Charge"). A party is printed as "<number> - <NAME>", so a business or person with "charge" in the
+// name ("000111 - TURBOCHARGE AUTO SPARES") is a payment, not a charge.
+const CHARGE_ROW = { test: (details) => /\bcharges?$/i.test(details) && !/\s-\s/.test(details) };
+
 const RULES = [
-  [/charge/i, 'charge'],
+  [CHARGE_ROW, 'charge'],
   [/^customer transfer(?: fuliza m-?pesa)? to\b/i, 'send_money'],
   [/^funds received from\b/i, 'received_money'],
   [/^(?:business|salary|promotion) payment from\b/i, 'received_money'],
