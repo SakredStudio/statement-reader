@@ -117,9 +117,10 @@ export function parse(lines) {
     const t = line.text;
     let m;
     if (/date and time/i.test(t) && /reference\s*no/i.test(t)) {
+      // A heading repeated on a new page does not end the open row: its description may wrap across the page
+      // break. Only a new row, a balance or total line, or unknown text ends it.
       cols = { ...cols, ...findColumns(line) };
       inTable = true;
-      current = null;
       continue;
     }
     if ((m = t.match(/starting balance\D*(-?[\d,]+\.\d{2})/i))) { meta.openingBalance = toNumber(m[1]); current = null; continue; }

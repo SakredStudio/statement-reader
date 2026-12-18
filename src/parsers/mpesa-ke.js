@@ -160,9 +160,10 @@ export function parse(lines) {
           balanceCheck: { checked: 0, mismatches: 0, order: 'unknown' },
         };
       }
+      // A heading repeated on a new page does not end the open row: its details may wrap across the page break.
+      // Only a new row or unknown text ends it.
       cols = { ...cols, ...findColumns(line) };
       inTable = true;
-      current = null;
       continue;
     }
     if (!inTable) continue;
